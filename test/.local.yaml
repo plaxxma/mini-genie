@@ -1,0 +1,13 @@
+# Local settings for test datasets
+# These paths should be adjusted based on your local environment
+
+# Kinetics dataset settings
+kinetics_remote_root: '/tmp/kinetics'
+num_classes: 400
+download: false
+
+# Platformer dataset settings (legacy - for backward compatibility)
+platformer_remote_root: '/tmp/platformer'
+
+# CoinRun dataset settings (Paper specification)
+coinrun_remote_root: '/tmp/coinrun'

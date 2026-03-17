@@ -1,0 +1,108 @@
+seed_everything: 31415
+
+model:
+  enc_desc:
+    - - spacetime_downsample
+      - in_channels : 3
+        kernel_size : 3
+        out_channels : 512
+        time_factor : 1
+        space_factor : 4
+    - - space-time_attn
+      - n_rep: 8
+        n_head: 8
+        d_head: 64
+  dec_desc:
+    - - space-time_attn
+      - n_rep: 8
+        n_head: 8
+        d_head: 64
+    - - depth2spacetime_upsample
+      - in_channels : 512
+        kernel_size : 3
+        out_channels : 3
+        time_factor : 1
+        space_factor : 4
+  disc_kwargs:
+    inp_size: [64, 64] # Size of input frames
+    model_dim: 64 # Dimension of the model
+    dim_mults: [1, 2, 4] # Channel multipliers
+    down_step: [null, 2, 2] # Down-sampling steps
+    inp_channels: 3
+    kernel_size: 3
+    num_groups: 8
+    act_fn: leaky # Use LeakyReLU as activation function
+    use_blur: True # Use BlurPooling for down-sampling
+    use_attn: True # Discriminator can have spatial attention
+    num_heads: 4 # Number of (spatial) attention heads
+    dim_head: 32 # Dimension of each spatial attention heads
+  #
+  d_codebook: 10  # Paper: 2^10 = 1024 codes
+  n_codebook: 1  # Paper: 1 codebook
+  #
+  lfq_bias: True
+  lfq_frac_sample: 1
+  lfq_commit_weight: 0.02   # Low: entropy loss is the main driver (lucidrains defaults to 0)
+  lfq_entropy_weight: 0.1   # Original default
+  lfq_diversity_weight: 1.
+  lfq_beta: 10.              # Lower beta for simplified architecture stability
+  #
+  optimizer:
+    class_path: torch.optim.AdamW
+    init_args:
+      lr: 3e-4          # Paper Table 8: max_lr = 3e-4
+      betas: [0.9, 0.999]  # β1=0.9 (Paper), β2=0.999 (stabilized for small dataset)
+      weight_decay: 1e-4  # Paper Table 8: weight_decay = 1e-4
+  warmup_steps: 10000      # Paper Table 8: warmup 10k steps
+  disc_lr: 4e-4            # Discriminator lr (slightly higher than gen for competition)
+  disc_steps: 1            # D updates per G update
+  gan_warmup_steps: 5000   # Steps before GAN activates (rec+perc trains first)
+
+  perceptual_model: vgg16
+  perc_feat_layers: [features.6, features.13, features.18, features.25]
+  gan_discriminate: frames
+  gan_frames_per_batch: 4
+  # gan_loss_weight: 1.0  # ← 원본값 (GAN 활성화 시 복원)
+  gan_loss_weight: 0.0    # GAN 비활성화: D/G loss 영향 완전 제거
+  perc_loss_weight: 0.1   # Reduced: perc_loss (~26) was 300x rec_loss (~0.09), now ~30x
+  quant_loss_weight: 0.1   # Lower weight for simplified architecture
+  ema_decay: 0.999          # EMA weight decay for stable validation/inference
+  grad_accum_steps: 4       # Manual gradient accumulation (trainer flag ignored in manual_optimization)
+
+data:
+  root: /teamspace/lightning_storage/mini-genie/data
+  env_name: CoinRun
+  padding: none
+  randomize: true
+  transform: null
+  num_frames: 16  # Paper: 16 frames per sequence
+  batch_size: 24  # L40S 48GB (effective 96 with grad_accum_steps=4)
+  output_format: c t h w
+  num_workers: 8   # Increased for faster data loading on 16-CPU machine
+
+trainer:
+  max_epochs: -1             # Unlimited epochs; training stops at max_steps
+  max_steps: 300000          # Paper F.2: 300k steps
+  accelerator: gpu
+  devices: 1
+  strategy: ddp_find_unused_parameters_true
+  precision: 16-mixed
+  accumulate_grad_batches: 1  # batch_size 16 (adjusted for L40S memory)\n  # gradient_clip handled manually in training_step (required for manual optimization)\n  log_every_n_steps: 50
+  limit_val_batches: 10       # Only 10 val batches for fast validation
+  check_val_every_n_epoch: 8  # v6 original: validation every 8 epochs
+  callbacks:
+    - class_path: lightning.pytorch.callbacks.ModelCheckpoint
+      init_args:
+        monitor: val_loss
+        mode: min
+        save_top_k: 1            # v6 original: keep top 1 checkpoint
+        save_last: true
+        every_n_train_steps: 1000  # Safety: save checkpoint every 1000 steps (prevents full loss on crash)
+        filename: "best-{epoch:04d}-{step:07d}-{val_loss:.4f}"
+        verbose: true
+  logger:
+    - class_path: lightning.pytorch.loggers.TensorBoardLogger
+      init_args:
+        save_dir: /teamspace/lightning_storage/mini-genie/log
+        name: genie-tokenizer
+        version: null

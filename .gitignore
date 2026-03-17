@@ -1,0 +1,29 @@
+# Python cache and build artifacts
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+
+# Test and tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local logs and checkpoints
+log/
+training_logs/
+
+# Generated datasets and videos
+data/
+*.mp4
+
+# OS/editor files
+.DS_Store
+.vscode/
+.idea/
